@@ -1,7 +1,7 @@
-
 package com.example.amlak;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.ClipData;
 import android.content.pm.ResolveInfo;
@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.view.View;
+import android.view.Gravity;
 import android.widget.*;
 
 import androidx.core.content.FileProvider;
@@ -21,6 +22,9 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FileWriter;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -56,7 +60,9 @@ public class PropertyFormActivity extends Activity {
         index = getIntent().getIntExtra("index", -1);
 
         if (b != null) {
-            ArrayList<String> old = b.getStringArrayList("photos");
+
+            ArrayList<String> old =
+                    b.getStringArrayList("photos");
 
             if (old != null) {
                 photos = old;
@@ -65,14 +71,21 @@ public class PropertyFormActivity extends Activity {
             String path = b.getString("pending_camera_path");
 
             if (path != null) {
+
                 pendingCameraFile = new File(path);
 
                 if (pendingCameraFile.exists()) {
-                    pendingCameraUri = FileProvider.getUriForFile(
-                            this,
-                            getPackageName() + ".fileprovider",
-                            pendingCameraFile
-                    );
+
+                    try {
+                        pendingCameraUri =
+                                FileProvider.getUriForFile(
+                                        this,
+                                        getPackageName() + ".fileprovider",
+                                        pendingCameraFile
+                                );
+                    } catch (Exception e) {
+                        showCameraError(e);
+                    }
                 }
             }
         }
@@ -92,7 +105,7 @@ public class PropertyFormActivity extends Activity {
         heading.setTextSize(23);
         heading.setTextColor(0xFFF0D18D);
         heading.setTypeface(null, android.graphics.Typeface.BOLD);
-        heading.setGravity(android.view.Gravity.CENTER);
+        heading.setGravity(Gravity.CENTER);
         heading.setPadding(0, dp(10), 0, dp(18));
 
         root.addView(heading);
@@ -204,9 +217,7 @@ public class PropertyFormActivity extends Activity {
         root.addView(horizontal);
 
         Button save = button(
-                index < 0
-                        ? "ذخیره آگهی"
-                        : "ذخیره تغییرات"
+                index < 0 ? "ذخیره آگهی" : "ذخیره تغییرات"
         );
 
         root.addView(save);
@@ -220,7 +231,72 @@ public class PropertyFormActivity extends Activity {
         renderPhotos();
     }
 
-    // اجرای دوربین با اعطای مجوز مستقیم به برنامه دوربین
+    // ثبت گزارش کامل خطای دوربین
+    private void showCameraError(Throwable error) {
+
+        StringWriter sw = new StringWriter();
+        PrintWriter pw = new PrintWriter(sw);
+
+        error.printStackTrace(pw);
+        pw.flush();
+
+        String details =
+                "نوع خطا: " + error.getClass().getName()
+                + "\n\nپیام خطا:\n"
+                + String.valueOf(error.getMessage())
+                + "\n\nجزئیات کامل:\n"
+                + sw.toString();
+
+        android.util.Log.e(
+                "PROPERTY_CAMERA_ERROR",
+                details
+        );
+
+        try {
+
+            File logFile = new File(
+                    getFilesDir(),
+                    "camera_error_log.txt"
+            );
+
+            try (FileWriter writer = new FileWriter(logFile, true)) {
+
+                writer.write("\n\n-------------------------\n");
+                writer.write(
+                        new java.util.Date().toString()
+                );
+                writer.write("\n");
+                writer.write(details);
+                writer.write("\n");
+            }
+
+        } catch (Exception logError) {
+
+            android.util.Log.e(
+                    "PROPERTY_CAMERA_ERROR",
+                    "Cannot save error log",
+                    logError
+            );
+        }
+
+        TextView message = new TextView(this);
+        message.setText(details);
+        message.setTextColor(0xFF222222);
+        message.setTextSize(13);
+        message.setTextIsSelectable(true);
+        message.setPadding(dp(12), dp(12), dp(12), dp(12));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(message);
+
+        new AlertDialog.Builder(this)
+                .setTitle("خطای دوربین - گزارش فنی")
+                .setView(scroll)
+                .setPositiveButton("باشه", null)
+                .show();
+    }
+
+    // اجرای دوربین
     private void openCamera() {
 
         try {
@@ -237,13 +313,9 @@ public class PropertyFormActivity extends Activity {
 
             if (cameraApps == null || cameraApps.isEmpty()) {
 
-                Toast.makeText(
-                        this,
-                        "هیچ برنامه دوربینی در گوشی پیدا نشد",
-                        Toast.LENGTH_LONG
-                ).show();
-
-                return;
+                throw new Exception(
+                        "هیچ برنامه دوربینی در گوشی پیدا نشد"
+                );
             }
 
             File directory = getExternalFilesDir(
@@ -289,18 +361,14 @@ public class PropertyFormActivity extends Activity {
 
             for (ResolveInfo camera : cameraApps) {
 
-                if (camera.activityInfo == null) {
-                    continue;
+                if (camera.activityInfo != null) {
+
+                    grantUriPermission(
+                            camera.activityInfo.packageName,
+                            pendingCameraUri,
+                            flags
+                    );
                 }
-
-                String packageName =
-                        camera.activityInfo.packageName;
-
-                grantUriPermission(
-                        packageName,
-                        pendingCameraUri,
-                        flags
-                );
             }
 
             startActivityForResult(
@@ -308,17 +376,15 @@ public class PropertyFormActivity extends Activity {
                     TAKE_PHOTO
             );
 
-        } catch (Exception e) {
+        } catch (SecurityException e) {
 
-            e.printStackTrace();
-
+            showCameraError(e);
             cleanupPendingCamera(true);
 
-            Toast.makeText(
-                    this,
-                    "خطای اجرای دوربین: " + e.toString(),
-                    Toast.LENGTH_LONG
-            ).show();
+        } catch (Exception e) {
+
+            showCameraError(e);
+            cleanupPendingCamera(true);
         }
     }
 
@@ -392,117 +458,125 @@ public class PropertyFormActivity extends Activity {
 
         if (requestCode == TAKE_PHOTO) {
 
-            if (resultCode == RESULT_OK) {
+            try {
 
-                boolean saved = false;
+                if (resultCode == RESULT_OK) {
 
-                if (pendingCameraFile != null &&
-                        isValidImageFile(pendingCameraFile)) {
+                    boolean saved = false;
 
-                    addPhoto(
-                            pendingCameraFile.getAbsolutePath()
-                    );
+                    if (pendingCameraFile != null &&
+                            isValidImageFile(pendingCameraFile)) {
 
-                    saved = true;
-                }
+                        addPhoto(
+                                pendingCameraFile.getAbsolutePath()
+                        );
 
-                if (!saved &&
-                        data != null &&
-                        data.getExtras() != null) {
+                        saved = true;
+                    }
 
-                    Object obj = data.getExtras().get("data");
+                    if (!saved &&
+                            data != null &&
+                            data.getExtras() != null) {
 
-                    if (obj instanceof Bitmap) {
+                        Object obj = data.getExtras().get("data");
 
-                        try {
+                        if (obj instanceof Bitmap) {
 
-                            File target = pendingCameraFile;
+                            try {
 
-                            if (target == null) {
+                                File target = pendingCameraFile;
 
-                                File dir = new File(
-                                        getFilesDir(),
-                                        "pictures"
-                                );
+                                if (target == null) {
 
-                                if (!dir.exists()) {
-                                    dir.mkdirs();
+                                    File dir = new File(
+                                            getFilesDir(),
+                                            "pictures"
+                                    );
+
+                                    if (!dir.exists()) {
+                                        dir.mkdirs();
+                                    }
+
+                                    target = new File(
+                                            dir,
+                                            "property_" +
+                                                    System.currentTimeMillis() +
+                                                    ".jpg"
+                                    );
                                 }
 
-                                target = new File(
-                                        dir,
-                                        "property_" +
-                                                System.currentTimeMillis() +
-                                                ".jpg"
-                                );
+                                try (FileOutputStream out =
+                                             new FileOutputStream(target)) {
+
+                                    ((Bitmap) obj).compress(
+                                            Bitmap.CompressFormat.JPEG,
+                                            95,
+                                            out
+                                    );
+
+                                    out.flush();
+                                }
+
+                                if (isValidImageFile(target)) {
+
+                                    addPhoto(
+                                            target.getAbsolutePath()
+                                    );
+
+                                    saved = true;
+                                }
+
+                            } catch (Exception e) {
+
+                                showCameraError(e);
                             }
-
-                            try (FileOutputStream out =
-                                         new FileOutputStream(target)) {
-
-                                ((Bitmap) obj).compress(
-                                        Bitmap.CompressFormat.JPEG,
-                                        95,
-                                        out
-                                );
-
-                                out.flush();
-                            }
-
-                            if (isValidImageFile(target)) {
-
-                                addPhoto(
-                                        target.getAbsolutePath()
-                                );
-
-                                saved = true;
-                            }
-
-                        } catch (Exception e) {
-
-                            Toast.makeText(
-                                    this,
-                                    "ذخیره عکس ناموفق بود: " +
-                                            e.getMessage(),
-                                    Toast.LENGTH_LONG
-                            ).show();
                         }
                     }
-                }
 
-                cleanupPendingCamera(!saved);
+                    cleanupPendingCamera(!saved);
 
-                if (saved) {
+                    if (saved) {
 
-                    renderPhotos();
+                        renderPhotos();
 
-                    Toast.makeText(
-                            this,
-                            "عکس با موفقیت اضافه شد",
-                            Toast.LENGTH_SHORT
-                    ).show();
+                        Toast.makeText(
+                                this,
+                                "عکس با موفقیت اضافه شد",
+                                Toast.LENGTH_SHORT
+                        ).show();
+
+                    } else {
+
+                        Toast.makeText(
+                                this,
+                                "دوربین اجرا شد اما فایل عکس معتبر دریافت نشد",
+                                Toast.LENGTH_LONG
+                        ).show();
+                    }
 
                 } else {
 
+                    int returnedCode = resultCode;
+
+                    cleanupPendingCamera(true);
+
                     Toast.makeText(
                             this,
-                            "دوربین اجرا شد اما فایل عکس معتبر دریافت نشد",
+                            "برنامه دوربین عملیات را لغو کرد. کد نتیجه: "
+                                    + returnedCode,
                             Toast.LENGTH_LONG
                     ).show();
                 }
 
-            } else {
+            } catch (SecurityException e) {
 
-                int returnedCode = resultCode;
-
+                showCameraError(e);
                 cleanupPendingCamera(true);
 
-                Toast.makeText(
-                        this,
-                        "برنامه دوربین عملیات را لغو کرد. کد نتیجه: " +
-                                returnedCode,
-                        Toast.LENGTH_LONG
-                ).show();
+            } catch (Exception e) {
+
+                showCameraError(e);
+                cleanupPendingCamera(true);
             }
 
             return;
@@ -650,9 +724,7 @@ public class PropertyFormActivity extends Activity {
 
             item.setOrientation(LinearLayout.VERTICAL);
 
-            item.setGravity(
-                    android.view.Gravity.CENTER
-            );
+            item.setGravity(Gravity.CENTER);
 
             item.setPadding(
                     dp(5), dp(5), dp(5), dp(5)
@@ -891,8 +963,7 @@ public class PropertyFormActivity extends Activity {
             edit.setSingleLine(false);
 
             edit.setGravity(
-                    android.view.Gravity.TOP |
-                            android.view.Gravity.RIGHT
+                    Gravity.TOP | Gravity.RIGHT
             );
 
             edit.setInputType(
@@ -975,8 +1046,8 @@ public class PropertyFormActivity extends Activity {
                 view.setTextSize(15);
 
                 view.setGravity(
-                        android.view.Gravity.CENTER_VERTICAL |
-                                android.view.Gravity.RIGHT
+                        Gravity.CENTER_VERTICAL |
+                                Gravity.RIGHT
                 );
 
                 return view;
@@ -1067,40 +1138,26 @@ public class PropertyFormActivity extends Activity {
         phone.setText(o.optString("phone"));
         notes.setText(o.optString("notes"));
 
-        setChoice(
-                documentType,
-                o.optString("documentType", "-")
-        );
+        setChoice(documentType,
+                o.optString("documentType", "-"));
 
-        setChoice(
-                usageType,
-                o.optString("usageType", "-")
-        );
+        setChoice(usageType,
+                o.optString("usageType", "-"));
 
-        setChoice(
-                streetStatus,
-                o.optString("streetStatus", "-")
-        );
+        setChoice(streetStatus,
+                o.optString("streetStatus", "-"));
 
-        setChoice(
-                waterStatus,
-                o.optString("waterStatus", "-")
-        );
+        setChoice(waterStatus,
+                o.optString("waterStatus", "-"));
 
-        setChoice(
-                electricityStatus,
-                o.optString("electricityStatus", "-")
-        );
+        setChoice(electricityStatus,
+                o.optString("electricityStatus", "-"));
 
-        setChoice(
-                gasStatus,
-                o.optString("gasStatus", "-")
-        );
+        setChoice(gasStatus,
+                o.optString("gasStatus", "-"));
 
-        setChoice(
-                type,
-                o.optString("type")
-        );
+        setChoice(type,
+                o.optString("type"));
 
         if (photos.isEmpty()) {
 
@@ -1205,60 +1262,38 @@ public class PropertyFormActivity extends Activity {
             o.put("address", a);
             o.put("price", p);
 
-            o.put(
-                    "area",
-                    area.getText().toString().trim()
-            );
+            o.put("area",
+                    area.getText().toString().trim());
 
-            o.put(
-                    "rooms",
-                    rooms.getText().toString().trim()
-            );
+            o.put("rooms",
+                    rooms.getText().toString().trim());
 
-            o.put(
-                    "phone",
-                    phone.getText().toString().trim()
-            );
+            o.put("phone",
+                    phone.getText().toString().trim());
 
-            o.put(
-                    "type",
-                    String.valueOf(type.getSelectedItem())
-            );
+            o.put("type",
+                    String.valueOf(type.getSelectedItem()));
 
-            o.put(
-                    "documentType",
-                    String.valueOf(documentType.getSelectedItem())
-            );
+            o.put("documentType",
+                    String.valueOf(documentType.getSelectedItem()));
 
-            o.put(
-                    "usageType",
-                    String.valueOf(usageType.getSelectedItem())
-            );
+            o.put("usageType",
+                    String.valueOf(usageType.getSelectedItem()));
 
-            o.put(
-                    "streetStatus",
-                    String.valueOf(streetStatus.getSelectedItem())
-            );
+            o.put("streetStatus",
+                    String.valueOf(streetStatus.getSelectedItem()));
 
-            o.put(
-                    "waterStatus",
-                    String.valueOf(waterStatus.getSelectedItem())
-            );
+            o.put("waterStatus",
+                    String.valueOf(waterStatus.getSelectedItem()));
 
-            o.put(
-                    "electricityStatus",
-                    String.valueOf(electricityStatus.getSelectedItem())
-            );
+            o.put("electricityStatus",
+                    String.valueOf(electricityStatus.getSelectedItem()));
 
-            o.put(
-                    "gasStatus",
-                    String.valueOf(gasStatus.getSelectedItem())
-            );
+            o.put("gasStatus",
+                    String.valueOf(gasStatus.getSelectedItem()));
 
-            o.put(
-                    "notes",
-                    notes.getText().toString().trim()
-            );
+            o.put("notes",
+                    notes.getText().toString().trim());
 
             JSONArray array = new JSONArray();
 
