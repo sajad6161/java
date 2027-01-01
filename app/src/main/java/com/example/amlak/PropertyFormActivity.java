@@ -1,10 +1,7 @@
-
 package com.example.amlak;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.content.ClipData;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -24,7 +21,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.List;
 
 public class PropertyFormActivity extends Activity {
 
@@ -221,10 +217,11 @@ public class PropertyFormActivity extends Activity {
         renderPhotos();
     }
 
-    // اجرای دوربین با اعطای صریح دسترسی URI به برنامه دوربین
+    // اصلاح شده: اجرای مستقیم دوربین
     private void openCamera() {
 
         try {
+
             File directory = getExternalFilesDir(
                     Environment.DIRECTORY_PICTURES
             );
@@ -234,7 +231,9 @@ public class PropertyFormActivity extends Activity {
             }
 
             if (!directory.exists() && !directory.mkdirs()) {
-                throw new Exception("ساخت پوشه تصاویر ناموفق بود");
+                throw new Exception(
+                        "ساخت پوشه تصاویر ناموفق بود"
+                );
             }
 
             pendingCameraFile = new File(
@@ -248,59 +247,44 @@ public class PropertyFormActivity extends Activity {
                     pendingCameraFile
             );
 
-            Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-            intent.putExtra(MediaStore.EXTRA_OUTPUT, pendingCameraUri);
+            Intent intent = new Intent(
+                    MediaStore.ACTION_IMAGE_CAPTURE
+            );
 
-            int permissionFlags =
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION |
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+            intent.putExtra(
+                    MediaStore.EXTRA_OUTPUT,
+                    pendingCameraUri
+            );
 
-            // ClipData باعث می‌شود مجوز URI در نسخه‌های مختلف اندروید
-            // همراه Intent به برنامه دوربین منتقل شود.
             intent.setClipData(
-                    ClipData.newRawUri("property_photo", pendingCameraUri)
+                    ClipData.newRawUri(
+                            "property_photo",
+                            pendingCameraUri
+                    )
             );
-            intent.addFlags(permissionFlags);
 
-            PackageManager pm = getPackageManager();
-            List<ResolveInfo> cameraApps = pm.queryIntentActivities(
+            intent.addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION |
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            );
+
+            startActivityForResult(
                     intent,
-                    PackageManager.MATCH_DEFAULT_ONLY
+                    TAKE_PHOTO
             );
-
-            if (cameraApps == null || cameraApps.isEmpty()) {
-                throw new android.content.ActivityNotFoundException(
-                        "برنامه دوربین در گوشی پیدا نشد"
-                );
-            }
-
-            // برخی برنامه‌های دوربین مجوزهای واگذارشده از طریق Intent
-            // را به‌درستی دریافت نمی‌کنند؛ بنابراین مجوز صریح هم داده می‌شود.
-            for (ResolveInfo info : cameraApps) {
-                if (info.activityInfo != null) {
-                    grantUriPermission(
-                            info.activityInfo.packageName,
-                            pendingCameraUri,
-                            permissionFlags
-                    );
-                }
-            }
-
-            startActivityForResult(intent, TAKE_PHOTO);
-
-        } catch (android.content.ActivityNotFoundException e) {
-            cleanupPendingCamera(true);
-            Toast.makeText(
-                    this,
-                    "برنامه دوربین در گوشی پیدا نشد",
-                    Toast.LENGTH_LONG
-            ).show();
 
         } catch (Exception e) {
+
             cleanupPendingCamera(true);
+
+            String error = e.getMessage();
+
             Toast.makeText(
                     this,
-                    "خطای دوربین: " + e.getMessage(),
+                    "خطای دوربین: " +
+                            (error == null
+                                    ? e.getClass().getSimpleName()
+                                    : error),
                     Toast.LENGTH_LONG
             ).show();
         }
@@ -380,7 +364,6 @@ public class PropertyFormActivity extends Activity {
 
                 boolean saved = false;
 
-                // بررسی فایل اصلی دوربین
                 if (pendingCameraFile != null &&
                         pendingCameraFile.exists() &&
                         isValidImageFile(pendingCameraFile)) {
@@ -392,7 +375,6 @@ public class PropertyFormActivity extends Activity {
                     saved = true;
                 }
 
-                // دریافت تصویر کوچک در صورت نبود فایل اصلی
                 if (!saved &&
                         data != null &&
                         data.getExtras() != null) {
@@ -575,7 +557,7 @@ public class PropertyFormActivity extends Activity {
                 revokeUriPermission(
                         pendingCameraUri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION |
-                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 );
 
             } catch (Exception ignored) {
@@ -794,7 +776,6 @@ public class PropertyFormActivity extends Activity {
 
         String value = photos.remove(position);
 
-        // فقط فایل‌های متعلق به برنامه حذف می‌شوند
         try {
 
             if (!value.startsWith("content://") &&
@@ -874,13 +855,13 @@ public class PropertyFormActivity extends Activity {
 
             edit.setGravity(
                     android.view.Gravity.TOP |
-                            android.view.Gravity.RIGHT
+                    android.view.Gravity.RIGHT
             );
 
             edit.setInputType(
                     android.text.InputType.TYPE_CLASS_TEXT |
-                            android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE |
-                            android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                    android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE |
+                    android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             );
         }
 
@@ -958,7 +939,7 @@ public class PropertyFormActivity extends Activity {
 
                 view.setGravity(
                         android.view.Gravity.CENTER_VERTICAL |
-                                android.view.Gravity.RIGHT
+                        android.view.Gravity.RIGHT
                 );
 
                 return view;
@@ -1145,10 +1126,10 @@ public class PropertyFormActivity extends Activity {
 
         return (int) (
                 value *
-                        getResources()
-                                .getDisplayMetrics()
-                                .density
-                        + .5f
+                getResources()
+                        .getDisplayMetrics()
+                        .density
+                + .5f
         );
     }
 
